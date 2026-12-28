@@ -360,8 +360,8 @@
   <div class="grid">
     <div class="feat">
       <div class="big" id="voiceTotal">—</div>
-      <h3>ডিভাইসের আসল ভয়েস</h3>
-      <p>তোমার ফোন/ব্রাউজারে থাকা বাংলা ও English ভয়েসগুলোই এখানে আসে। ভয়েস বদলালে শোনার ধরনও বদলায়।</p>
+      <h3>আমার ভয়েস + ডিভাইসের ভয়েস</h3>
+      <p>সবার উপরে আছে তোমার নিজের কণ্ঠের দুইটা ভয়েস। ফোনে বাংলা/English voice থাকলে সেগুলোও তালিকায় আসবে।</p>
     </div>
     <div class="feat dark">
       <div class="big">5000</div>
@@ -389,7 +389,7 @@
   <section class="block">
     <div class="feat">
       <h3>একটা সীমা জেনে রাখো</h3>
-      <p>ভয়েসটা তোমার ডিভাইসেই তৈরি হয়, তাই এখান থেকে সরাসরি <b>MP3 download</b> হয় না — শুধু শোনা যায়। ভয়েসের মান নির্ভর করে ফোনে থাকা বাংলা/English voice-এর ওপর। ফোনে বাংলা voice না থাকলে Settings → Accessibility / Language → Text-to-speech থেকে Google Speech Services-এ বাংলা voice download করে নাও।</p>
+      <p>“আমার ভয়েস” দুটো তৈরি নমুনা, MP3 download করা যায়। নিজের কণ্ঠে নতুন লেখার অডিও লাগলে লেখাটা চ্যাটে পাঠাও, তৈরি করে এখানে এড করা হবে। অন্য লেখা ফোনের voice দিয়ে বাজে, তাই ফোনে voice না থাকলে সেই অংশটা চলবে না — তখন “আমার ভয়েস” বাছলেই তোমার কণ্ঠে নমুনা বাজবে।</p>
     </div>
   </section>
 
@@ -424,8 +424,17 @@
     "linear-gradient(135deg,#84cc16,#22c55e)"
   ];
 
-  var voices=[], selectedURI=null, langMode="auto", filter="all";
+  var BUILTIN=[
+    {id:"my1", name:"আমার ভয়েস ১", desc:"নিজের কণ্ঠ · বাংলা · স্বাগতম নমুনা", lang:"bn-BD",
+     src:"my-voice-sample1.mp3",
+     text:"আসসালামু আলাইকুম, Voice Studio BD-তে স্বাগতম। এটা আমার নিজের কণ্ঠে তৈরি ভয়েস।"},
+    {id:"my2", name:"আমার ভয়েস ২", desc:"নিজের কণ্ঠ · বাংলা · গল্পের নমুনা", lang:"bn-BD",
+     src:"my-voice-sample2.mp3",
+     text:"আজকের গল্পটা শুরু হচ্ছে একটা ছোট্ট গ্রাম থেকে, যেখানে প্রতিদিন সকালে পাখির ডাকে ঘুম ভাঙে।"}
+  ];
+  var voices=[], selectedURI=null, selectedBuiltin=null, langMode="auto", filter="all";
   var speaking=false, paused=false, chunkTotal=0, chunkDone=0, speakToken=0;
+  var sampleAudio=null;
 
   /* ---------- storage ---------- */
   function loadJSON(k, d){ try{ var v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(e){ return d; } }
@@ -435,10 +444,11 @@
   if(settings.pitch) pitchEl.value=settings.pitch;
   if(settings.langMode) langMode=settings.langMode;
   selectedURI=settings.voiceURI||null;
+  selectedBuiltin=settings.builtinId||null;
   var history=loadJSON("vsbd_history",[]);
 
   function persistSettings(){
-    saveJSON("vsbd_settings",{speed:speedEl.value,pitch:pitchEl.value,langMode:langMode,voiceURI:selectedURI});
+    saveJSON("vsbd_settings",{speed:speedEl.value,pitch:pitchEl.value,langMode:langMode,voiceURI:selectedURI,builtinId:selectedBuiltin});
   }
 
   /* ---------- helpers ---------- */
@@ -482,17 +492,32 @@
       function rank(v){ return isBn(v)?0:(isEn(v)?1:2); }
       return rank(a)-rank(b) || a.name.localeCompare(b.name);
     });
-    $("voiceTotal").textContent=voices.length?String(voices.length):"—";
-    if(!selectedURI || !voices.some(function(v){return v.voiceURI===selectedURI;})){
-      var first=voices.filter(isBn)[0]||voices.filter(isEn)[0]||voices[0];
-      selectedURI=first?first.voiceURI:null;
+    $("voiceTotal").textContent=String(voices.length+BUILTIN.length);
+    if(selectedBuiltin && !BUILTIN.some(function(b){return b.id===selectedBuiltin;})) selectedBuiltin=null;
+    if(!selectedBuiltin && (!selectedURI || !voices.some(function(v){return v.voiceURI===selectedURI;}))){
+      // No usable device voice (or none chosen yet): default to the owner's own voice.
+      var first=voices.filter(isBn)[0]||null;
+      if(first && settings.voiceURI){ selectedURI=first.voiceURI; }
+      else { selectedBuiltin="my1"; selectedURI=null; }
     }
     renderSelected(); renderVoiceList();
   }
   function selectedVoice(){
     return voices.filter(function(v){return v.voiceURI===selectedURI;})[0]||null;
   }
+  function selectedBuiltinVoice(){
+    return BUILTIN.filter(function(b){return b.id===selectedBuiltin;})[0]||null;
+  }
   function renderSelected(){
+    var b=selectedBuiltinVoice();
+    if(b){
+      $("selName").textContent=b.name;
+      $("selDesc").textContent=b.desc;
+      var bav=$("selAvatar");
+      bav.textContent="আ";
+      bav.style.background=gradientFor(b.name);
+      return;
+    }
     var v=selectedVoice();
     if(!v){
       $("selName").textContent="ভয়েস পাওয়া যায়নি";
@@ -515,9 +540,39 @@
       return true;
     });
     voiceListEl.innerHTML="";
+    var builtinList=BUILTIN.filter(function(b){
+      if(filter==="en") return false;
+      if(q && (b.name+" "+b.desc+" bn").toLowerCase().indexOf(q)<0) return false;
+      return true;
+    });
+    builtinList.forEach(function(b){
+      var row=document.createElement("div");
+      row.className="vrow"+(b.id===selectedBuiltin?" sel":"");
+      row.setAttribute("role","button"); row.tabIndex=0;
+      var av=document.createElement("span");
+      av.className="avatar"; av.style.background=gradientFor(b.name); av.textContent="আ";
+      var info=document.createElement("span"); info.className="info";
+      var nm=document.createElement("span"); nm.className="name"; nm.textContent=b.name;
+      var ds=document.createElement("span"); ds.className="desc"; ds.textContent=b.desc;
+      info.appendChild(nm); info.appendChild(document.createElement("br")); info.appendChild(ds);
+      var play=document.createElement("button");
+      play.type="button"; play.className="play"; play.textContent="▶";
+      play.title="নমুনা শুনুন"; play.setAttribute("aria-label","নমুনা শুনুন");
+      play.addEventListener("click",function(ev){ ev.stopPropagation(); playBuiltin(b); });
+      row.appendChild(av); row.appendChild(info); row.appendChild(play);
+      function pick(){
+        selectedBuiltin=b.id; selectedURI=null; persistSettings();
+        textEl.value=b.text; updateMeta();
+        renderSelected(); renderVoiceList();
+        showMsg(b.name+" বাছাই হয়েছে। Generate speech চাপলেই এই কণ্ঠে নমুনাটা বাজবে। নিজের কণ্ঠে নতুন লেখার অডিও লাগলে লেখাটা চ্যাটে পাঠাও, তৈরি করে এখানে এড করে দেওয়া হবে।", true);
+      }
+      row.addEventListener("click",pick);
+      row.addEventListener("keydown",function(ev){ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(); } });
+      voiceListEl.appendChild(row);
+    });
     list.forEach(function(v){
       var row=document.createElement("div");
-      row.className="vrow"+(v.voiceURI===selectedURI?" sel":"");
+      row.className="vrow"+(!selectedBuiltin && v.voiceURI===selectedURI?" sel":"");
       row.setAttribute("role","button"); row.tabIndex=0;
 
       var av=document.createElement("span");
@@ -539,14 +594,14 @@
 
       row.appendChild(av); row.appendChild(info); row.appendChild(play);
       function pick(){
-        selectedURI=v.voiceURI; persistSettings();
+        selectedURI=v.voiceURI; selectedBuiltin=null; persistSettings();
         renderSelected(); renderVoiceList(); hideMsg();
       }
       row.addEventListener("click",pick);
       row.addEventListener("keydown",function(ev){ if(ev.key==="Enter"||ev.key===" "){ ev.preventDefault(); pick(); } });
       voiceListEl.appendChild(row);
     });
-    if(!list.length){
+    if(!list.length && !builtinList.length){
       voiceEmptyEl.style.display="block";
       voiceEmptyEl.textContent = voices.length
         ? "এই ফিল্টারে কোনো ভয়েস নেই। ফোনে বাংলা voice না থাকলে Settings থেকে Google Speech Services-এ বাংলা voice download করে আবার খুলো।"
@@ -554,6 +609,29 @@
     } else {
       voiceEmptyEl.style.display="none";
     }
+  }
+  function playBuiltin(b){
+    stopSample();
+    if("speechSynthesis" in window) window.speechSynthesis.cancel();
+    speakToken++;
+    sampleAudio=new Audio(b.src);
+    sampleAudio.playbackRate=parseFloat(speedEl.value)||1;
+    chunkTotal=1; chunkDone=0; speaking=true; paused=false;
+    updatePlayer();
+    sampleAudio.onended=function(){ speaking=false; paused=false; updatePlayer(); };
+    sampleAudio.onerror=function(){
+      speaking=false; paused=false; updatePlayer();
+      showMsg("নমুনা অডিওটা চালানো যাচ্ছে না। ইন্টারনেট ঠিক আছে কিনা দেখে আবার চেষ্টা করো।");
+    };
+    var pr=sampleAudio.play();
+    if(pr && pr.catch) pr.catch(function(){
+      speaking=false; paused=false; updatePlayer();
+      showMsg("অডিও চালু করা যায়নি। আবার Generate speech চাপো।");
+    });
+    return true;
+  }
+  function stopSample(){
+    if(sampleAudio){ try{ sampleAudio.pause(); sampleAudio.currentTime=0; }catch(e){} sampleAudio=null; }
   }
   function previewVoice(v){
     var sample=isBn(v)
@@ -597,6 +675,17 @@
   }
   function speak(text, opts){
     opts=opts||{};
+    var builtin=selectedBuiltinVoice();
+    if(builtin && !opts.voice){
+      var norm=function(t){ return t.replace(/\s+/g," ").trim(); };
+      if(norm(text)!==norm(builtin.text)){
+        textEl.value=builtin.text; updateMeta();
+        showMsg("আমার ভয়েসে এখন তৈরি নমুনা দুটোই আছে, তাই লেখাটা নমুনার লেখায় বদলে দিলাম। আবার Generate speech চাপলেই তোমার কণ্ঠে বাজবে। নিজের কণ্ঠে নতুন লেখা লাগলে লেখাটা চ্যাটে পাঠাও, অডিও বানিয়ে এখানে এড করে দেওয়া হবে।");
+        return false;
+      }
+      return playBuiltin(builtin);
+    }
+    stopSample();
     if(!("speechSynthesis" in window)){
       showMsg("দুঃখিত, এই ব্রাউজারে Text to Voice চালু নেই। Chrome ব্রাউজারে সাইটটা খুলে দেখো।");
       return false;
@@ -604,7 +693,7 @@
     refreshVoicesSilent();
     var voice=pickVoiceFor(text, opts.voice);
     if(!voice){
-      showMsg("কোনো ভয়েস পাওয়া যাচ্ছে না। ফোনের Settings → Language / Accessibility → Text-to-speech থেকে Google Speech Services চালু করে বাংলা voice download করে আবার চেষ্টা করো।");
+      showMsg("এই ফোনে কোনো voice নেই। উপরে ভয়েসের নামে চাপ দিয়ে \u201Cআমার ভয়েস ১\u201D বা \u201Cআমার ভয়েস ২\u201D বাছো, তাহলেই তোমার কণ্ঠে বাজবে।");
       return false;
     }
     var want = langMode!=="auto" ? langMode : detectLang(text);
@@ -765,17 +854,23 @@
     var t=textEl.value.trim();
     if(!t) return;
     hideMsg();
-    var voice=pickVoiceFor(t,null);
+    var builtin=selectedBuiltinVoice();
+    var voice=builtin?{name:builtin.name}:pickVoiceFor(t,null);
     if(speak(t,{})) addHistory(t, voice);
   });
   $("pauseBtn").addEventListener("click",function(){
+    if(sampleAudio){
+      if(paused){ sampleAudio.play(); paused=false; }
+      else { sampleAudio.pause(); paused=true; }
+      updatePlayer(); return;
+    }
     if(!("speechSynthesis" in window)) return;
     if(paused){ window.speechSynthesis.resume(); paused=false; }
     else { window.speechSynthesis.pause(); paused=true; }
     updatePlayer();
   });
   $("stopBtn").addEventListener("click",function(){
-    speakToken++;
+    speakToken++; stopSample();
     if("speechSynthesis" in window) window.speechSynthesis.cancel();
     speaking=false; paused=false; updatePlayer();
   });
@@ -807,15 +902,16 @@
   });
 
   /* ---------- init ---------- */
+  if(!selectedBuiltin && !settings.voiceURI) selectedBuiltin="my1";
+  renderSelected(); renderVoiceList();
   if("speechSynthesis" in window){
     refreshVoices();
     window.speechSynthesis.onvoiceschanged=refreshVoices;
     setTimeout(refreshVoices,400);
     setTimeout(refreshVoices,1500);
   } else {
-    showMsg("দুঃখিত, এই ব্রাউজারে Text to Voice চালু নেই। Chrome ব্রাউজারে সাইটটা খুলে দেখো।");
-    $("selName").textContent="ভয়েস চালু নেই";
-    $("selDesc").textContent="Chrome ব্রাউজারে খুলুন";
+    selectedBuiltin=selectedBuiltin||"my1";
+    renderSelected(); renderVoiceList();
   }
   updateMeta(); renderHistory(); updatePlayer();
 })();
