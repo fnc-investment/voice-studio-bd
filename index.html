@@ -316,6 +316,28 @@
 
     <div class="msg" id="msg" role="status"></div>
 
+    <div id="cloneBox" style="display:none; margin-top:14px; border:1px solid var(--line); border-radius:16px; padding:14px; background:#fff;">
+      <b>নিজের কণ্ঠে নতুন লেখা</b>
+      <p style="color:var(--muted); font-size:14px; margin:6px 0 10px;">
+        নতুন লেখা তোমার কণ্ঠে বানাতে ফ্রি Hugging Face token লাগবে (দিনে প্রায় ৫ মিনিট GPU ফ্রি)।
+        <a href="https://huggingface.co/join" target="_blank" rel="noopener" style="text-decoration:underline; font-weight:700;">ফ্রি অ্যাকাউন্ট খোলো</a>,
+        তারপর <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener" style="text-decoration:underline; font-weight:700;">Settings → Access Tokens</a>
+        থেকে Read token বানিয়ে এখানে বসাও। Token শুধু তোমার ব্রাউজারেই থাকে, সাইটে আপলোড হয় না।
+      </p>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <input id="hfToken" type="password" placeholder="hf_... token বসাও" autocomplete="off"
+          style="flex:1; min-width:200px; padding:11px 14px; border:1px solid var(--line); border-radius:999px; font-size:15px;">
+        <button class="btn" id="saveToken" type="button">Token সেভ করো</button>
+      </div>
+      <p id="tokenState" style="color:var(--muted); font-size:13px; margin:8px 0 0;"></p>
+    </div>
+
+    <div id="cloneResult" style="display:none; margin-top:14px; border:1px solid var(--line); border-radius:16px; padding:14px; background:#fff;">
+      <b>তৈরি অডিও</b>
+      <audio id="cloneAudio" controls style="width:100%; margin-top:10px;"></audio>
+      <p style="margin:10px 0 0;"><a id="cloneDownload" href="#" download="my-voice.wav" style="font-weight:700; text-decoration:underline;">WAV ডাউনলোড</a></p>
+    </div>
+
     <!-- voice panel -->
     <div class="voices" id="voices-sec">
       <div class="voices-head">
@@ -679,8 +701,9 @@
     if(builtin && !opts.voice){
       var norm=function(t){ return t.replace(/\s+/g," ").trim(); };
       if(norm(text)!==norm(builtin.text)){
-        textEl.value=builtin.text; updateMeta();
-        showMsg("আমার ভয়েসে এখন তৈরি নমুনা দুটোই আছে, তাই লেখাটা নমুনার লেখায় বদলে দিলাম। আবার Generate speech চাপলেই তোমার কণ্ঠে বাজবে। নিজের কণ্ঠে নতুন লেখা লাগলে লেখাটা চ্যাটে পাঠাও, অডিও বানিয়ে এখানে এড করে দেওয়া হবে।");
+        if(hfToken()){ generateClone(text, builtin); return "clone"; }
+        $("cloneBox").style.display="block";
+        showMsg("নতুন লেখা তোমার কণ্ঠে বানাতে নিচে ফ্রি Hugging Face token বসাও, তারপর আবার Generate speech চাপো। নমুনা দুটো token ছাড়াই বাজবে।");
         return false;
       }
       return playBuiltin(builtin);
@@ -743,6 +766,105 @@
       ? (paused?"থামানো আছে":"বাজছে… "+Math.min(chunkDone+1,chunkTotal)+"/"+chunkTotal)
       : "";
     genBtn.textContent=speaking?"আবার Generate":"Generate speech";
+  }
+
+  /* ---------- own-voice generation (free GPU space) ---------- */
+  var SPACE="https://officebuilding709-chatterbox-bangla-zero.hf.space";
+  function hfToken(){ try{ return (localStorage.getItem("vsbd_hf_token")||"").trim(); }catch(e){ return ""; } }
+  function refreshTokenState(){
+    $("tokenState").textContent=hfToken()
+      ? "Token সেভ করা আছে। নতুন বাংলা লেখা লিখে Generate speech চাপলেই তোমার কণ্ঠে অডিও তৈরি হবে।"
+      : "Token এখনো বসানো হয়নি।";
+    if(hfToken()) $("cloneBox").style.display="block";
+  }
+  $("saveToken").addEventListener("click",function(){
+    var v=$("hfToken").value.trim();
+    if(!v){ showMsg("আগে token বসাও।"); return; }
+    try{ localStorage.setItem("vsbd_hf_token", v); }catch(e){}
+    $("hfToken").value="";
+    refreshTokenState();
+    showMsg("Token সেভ হয়েছে। এখন নতুন লেখা লিখে Generate speech চাপো।", true);
+  });
+  function generateClone(text, builtin){
+    if(text.length>600){
+      showMsg("একবারে সর্বোচ্চ ৬০০ অক্ষর দাও। বড় লেখা ভাগ ভাগ করে বানাও।");
+      return;
+    }
+    stopSample();
+    if("speechSynthesis" in window) window.speechSynthesis.cancel();
+    speaking=true; paused=false; chunkTotal=1; chunkDone=0; updatePlayer();
+    genBtn.disabled=true; genBtn.textContent="তৈরি হচ্ছে…";
+    showMsg("তোমার কণ্ঠে অডিও তৈরি হচ্ছে। প্রথমবার ১–২ মিনিট লাগতে পারে, পেজ বন্ধ কোরো না।", true);
+    var headers={"Authorization":"Bearer "+hfToken()};
+    function fail(m){
+      speaking=false; paused=false; updatePlayer(); updateMeta();
+      showMsg(m);
+    }
+    fetch("my-voice-reference.wav").then(function(r){ return r.blob(); }).then(function(blob){
+      var fd=new FormData();
+      fd.append("files", blob, "my-voice-reference.wav");
+      return fetch(SPACE+"/gradio_api/upload",{method:"POST",headers:headers,body:fd});
+    }).then(function(r){
+      if(!r.ok) throw new Error("upload "+r.status);
+      return r.json();
+    }).then(function(paths){
+      var payload={data:[text,{path:paths[0],meta:{_type:"gradio.FileData"}},0.3,0.5,1.2,0.5]};
+      return fetch(SPACE+"/gradio_api/call/synthesize",{
+        method:"POST",
+        headers:Object.assign({"Content-Type":"application/json"},headers),
+        body:JSON.stringify(payload)
+      });
+    }).then(function(r){
+      if(!r.ok) throw new Error("call "+r.status);
+      return r.json();
+    }).then(function(j){
+      return fetch(SPACE+"/gradio_api/call/synthesize/"+j.event_id,{headers:headers});
+    }).then(function(r){
+      if(!r.ok) throw new Error("result "+r.status);
+      var reader=r.body.getReader(), dec=new TextDecoder(), buf="", ev="";
+      function pump(){
+        return reader.read().then(function(res){
+          if(res.done) throw new Error("stream ended");
+          buf+=dec.decode(res.value,{stream:true});
+          var lines=buf.split("\n"); buf=lines.pop();
+          for(var i=0;i<lines.length;i++){
+            var line=lines[i].trim();
+            if(line.indexOf("event:")===0) ev=line.slice(6).trim();
+            else if(line.indexOf("data:")===0){
+              var data=line.slice(5).trim();
+              if(ev==="error"){
+                var msg=data;
+                try{ msg=JSON.parse(data).error||data; }catch(e){}
+                if(/quota|limit/i.test(msg)) throw new Error("quota");
+                throw new Error(msg);
+              }
+              if(ev==="complete"){
+                var out=JSON.parse(data);
+                var f=out[0];
+                var url=f.url||(SPACE+"/gradio_api/file="+f.path);
+                return url;
+              }
+            }
+          }
+          return pump();
+        });
+      }
+      return pump();
+    }).then(function(url){
+      speaking=false; paused=false; updatePlayer(); updateMeta();
+      $("cloneResult").style.display="block";
+      var a=$("cloneAudio"); a.src=url;
+      var d=$("cloneDownload"); d.href=url;
+      addHistory(text,{name:builtin.name});
+      showMsg("হয়ে গেছে। নিচের player থেকে শোনো, চাইলে WAV ডাউনলোডও করো।", true);
+      a.play().catch(function(){});
+    }).catch(function(e){
+      if(e.message==="quota"){
+        fail("আজকের ফ্রি GPU quota শেষ। কাল আবার চেষ্টা করো, অথবা লেখাটা চ্যাটে পাঠাও — আমি বানিয়ে দেব।");
+      } else {
+        fail("অডিও তৈরি করা যায়নি ("+e.message+")। Token ঠিক আছে কিনা দেখে আবার চেষ্টা করো, অথবা লেখাটা চ্যাটে পাঠাও — আমি বানিয়ে দেব।");
+      }
+    });
   }
 
   /* ---------- editor meta ---------- */
@@ -856,7 +978,7 @@
     hideMsg();
     var builtin=selectedBuiltinVoice();
     var voice=builtin?{name:builtin.name}:pickVoiceFor(t,null);
-    if(speak(t,{})) addHistory(t, voice);
+    if(speak(t,{})===true) addHistory(t, voice);
   });
   $("pauseBtn").addEventListener("click",function(){
     if(sampleAudio){
@@ -903,7 +1025,7 @@
 
   /* ---------- init ---------- */
   if(!selectedBuiltin && !settings.voiceURI) selectedBuiltin="my1";
-  renderSelected(); renderVoiceList();
+  renderSelected(); renderVoiceList(); refreshTokenState();
   if("speechSynthesis" in window){
     refreshVoices();
     window.speechSynthesis.onvoiceschanged=refreshVoices;
