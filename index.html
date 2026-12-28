@@ -447,12 +447,12 @@
   ];
 
   var BUILTIN=[
+    {id:"my2", name:"আমার ভয়েস ২", desc:"ডিফল্ট বাংলা ভয়েস · নিজের কণ্ঠ · গল্পের নমুনা", lang:"bn-BD",
+     src:"my-voice-sample2.mp3",
+     text:"আজকের গল্পটা শুরু হচ্ছে একটা ছোট্ট গ্রাম থেকে, যেখানে প্রতিদিন সকালে পাখির ডাকে ঘুম ভাঙে।"},
     {id:"my1", name:"আমার ভয়েস ১", desc:"নিজের কণ্ঠ · বাংলা · স্বাগতম নমুনা", lang:"bn-BD",
      src:"my-voice-sample1.mp3",
-     text:"আসসালামু আলাইকুম, Voice Studio BD-তে স্বাগতম। এটা আমার নিজের কণ্ঠে তৈরি ভয়েস।"},
-    {id:"my2", name:"আমার ভয়েস ২", desc:"নিজের কণ্ঠ · বাংলা · গল্পের নমুনা", lang:"bn-BD",
-     src:"my-voice-sample2.mp3",
-     text:"আজকের গল্পটা শুরু হচ্ছে একটা ছোট্ট গ্রাম থেকে, যেখানে প্রতিদিন সকালে পাখির ডাকে ঘুম ভাঙে।"}
+     text:"আসসালামু আলাইকুম, Voice Studio BD-তে স্বাগতম। এটা আমার নিজের কণ্ঠে তৈরি ভয়েস।"}
   ];
   var voices=[], selectedURI=null, selectedBuiltin=null, langMode="auto", filter="all";
   var speaking=false, paused=false, chunkTotal=0, chunkDone=0, speakToken=0;
@@ -467,10 +467,15 @@
   if(settings.langMode) langMode=settings.langMode;
   selectedURI=settings.voiceURI||null;
   selectedBuiltin=settings.builtinId||null;
+  if(settings.defaultBnVoice!=="my2"){
+    // Sample 2 is now the default Bengali voice (one-time switch for saved settings).
+    selectedBuiltin="my2"; selectedURI=null;
+    settings.defaultBnVoice="my2";
+  }
   var history=loadJSON("vsbd_history",[]);
 
   function persistSettings(){
-    saveJSON("vsbd_settings",{speed:speedEl.value,pitch:pitchEl.value,langMode:langMode,voiceURI:selectedURI,builtinId:selectedBuiltin});
+    saveJSON("vsbd_settings",{speed:speedEl.value,pitch:pitchEl.value,langMode:langMode,voiceURI:selectedURI,builtinId:selectedBuiltin,defaultBnVoice:"my2"});
   }
 
   /* ---------- helpers ---------- */
@@ -520,7 +525,7 @@
       // No usable device voice (or none chosen yet): default to the owner's own voice.
       var first=voices.filter(isBn)[0]||null;
       if(first && settings.voiceURI){ selectedURI=first.voiceURI; }
-      else { selectedBuiltin="my1"; selectedURI=null; }
+      else { selectedBuiltin="my2"; selectedURI=null; }
     }
     renderSelected(); renderVoiceList();
   }
@@ -1024,7 +1029,8 @@
   });
 
   /* ---------- init ---------- */
-  if(!selectedBuiltin && !settings.voiceURI) selectedBuiltin="my1";
+  if(!selectedBuiltin && !settings.voiceURI) selectedBuiltin="my2";
+  persistSettings();
   renderSelected(); renderVoiceList(); refreshTokenState();
   if("speechSynthesis" in window){
     refreshVoices();
@@ -1032,7 +1038,7 @@
     setTimeout(refreshVoices,400);
     setTimeout(refreshVoices,1500);
   } else {
-    selectedBuiltin=selectedBuiltin||"my1";
+    selectedBuiltin=selectedBuiltin||"my2";
     renderSelected(); renderVoiceList();
   }
   updateMeta(); renderHistory(); updatePlayer();
